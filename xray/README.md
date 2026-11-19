@@ -12,6 +12,6 @@ docker buildx create \
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   -t zzwsec/xray:latest \
-  -t zzwsec/xray:v26.10.10 \
+  -t zzwsec/xray:v26.11.9 \
   --push .
 ```
