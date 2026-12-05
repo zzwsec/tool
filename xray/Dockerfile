@@ -1,34 +1,34 @@
-ARG ALPINE_IMAGE="alpine:3.24"
+ARG ALPINE_IMAGE="alpine:3.25"
 
 FROM ${ALPINE_IMAGE} AS download
 
 ARG XRAY_VERSION=v26.11.9
-ARG JQ_VERSION=1.8.2
 ARG TARGETARCH
 
+WORKDIR /usr/local/share/xray
+
 RUN set -eux \
-    && apk add --no-cache unzip \
     && case "$TARGETARCH" in \
-        amd64) xray_asset="Xray-linux-64.zip"; jq_asset="jq-linux-amd64" ;; \
-        arm64) xray_asset="Xray-linux-arm64-v8a.zip"; jq_asset="jq-linux-arm64" ;; \
+        amd64) asset=Xray-linux-64.zip ;; \
+        arm64) asset=Xray-linux-arm64-v8a.zip ;; \
         *) echo "Unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac \
-    && wget -q -O /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/${xray_asset}" \
-    && mkdir -p /usr/local/share/xray \
-    && unzip -j /tmp/xray.zip xray -d /usr/local/bin \
-    && unzip -j /tmp/xray.zip geoip.dat geosite.dat -d /usr/local/share/xray \
-    && rm -f /tmp/xray.zip \
-    && wget -q -O /usr/local/bin/jq "https://github.com/jqlang/jq/releases/download/jq-${JQ_VERSION}/${jq_asset}" \
-    && chmod 755 /usr/local/bin/xray /usr/local/bin/jq
+    && wget -qO /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/${asset}" \
+    && unzip -oq /tmp/xray.zip xray -d /usr/local/bin \
+    && unzip -oq /tmp/xray.zip geoip.dat geosite.dat -d /usr/local/share/xray \
+    && chmod 755 /usr/local/bin/xray
 
 FROM ${ALPINE_IMAGE}
 
-COPY --from=download /usr/local/bin/ /usr/local/bin/
+RUN apk add --no-cache jq
+
+COPY --from=download /usr/local/bin/xray /usr/local/bin/xray
 COPY --from=download /usr/local/share/xray/ /usr/local/share/xray/
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-ENV SNI=music.apple.com
+ENV SNI=music.apple.com \
+    IP_PREFER=ipv4
 
 WORKDIR /xray
-EXPOSE 30000
+EXPOSE 30000/tcp
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

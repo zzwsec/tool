@@ -3,10 +3,22 @@ services:
     image: zzwsec/xray
     container_name: xray
     restart: unless-stopped
-    network_mode: bridge
-    # environment:
-    #   SNI: example.com
+    environment:
+      SNI: music.apple.com
+      IP_PREFER: ipv4 # ipv4 | ipv6
     ports:
       - "30000:30000"
     volumes:
-      - ./data:/xray/data
+      - xray-data:/xray/data
+      # - ./config.json:/xray/config.json:ro
+    networks:
+      - xray
+
+volumes:
+  xray-data:
+    name: xray-data
+
+networks:
+  xray:
+    driver: bridge
+    enable_ipv6: true
