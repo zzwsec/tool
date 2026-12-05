@@ -3,10 +3,21 @@ services:
     image: zzwsec/sing-box
     container_name: sing-box
     restart: unless-stopped
-    network_mode: bridge
-    # environment:
-    #   SNI: music.apple.com
+    environment:
+      SNI: music.apple.com
+      IP_PREFER: ipv4 # ipv4 | ipv6
     ports:
       - "30000:30000"
     volumes:
-      - ./data:/sing-box/data
+      - sing-box-data:/sing-box/data
+      # - ./config.json:/sing-box/config.json:ro
+    networks:
+      - sing-box
+
+volumes:
+  sing-box-data:
+
+networks:
+  sing-box:
+    driver: bridge
+    enable_ipv6: true

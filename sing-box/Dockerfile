@@ -1,28 +1,28 @@
-ARG ALPINE_IMAGE="alpine:3.24"
+ARG ALPINE_IMAGE="alpine:3.25"
 
 FROM ${ALPINE_IMAGE} AS download
 
-ARG SING_BOX_VERSION=1.14.4
-ARG JQ_VERSION=1.8.2
+ARG SING_BOX_VERSION=1.14.7
 ARG TARGETARCH
 
 RUN set -eux \
     && case "$TARGETARCH" in \
-        amd64) sb_asset="sing-box-${SING_BOX_VERSION}-linux-amd64-musl"; jq_asset="jq-linux-amd64" ;; \
-        arm64) sb_asset="sing-box-${SING_BOX_VERSION}-linux-arm64-musl"; jq_asset="jq-linux-arm64" ;; \
+        amd64|arm64) asset="sing-box-${SING_BOX_VERSION}-linux-${TARGETARCH}-musl" ;; \
         *) echo "Unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac \
-    && wget -q -O- "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/${sb_asset}.tar.gz" \
-        | tar xzf - -C /usr/local/bin --strip-components=1 "${sb_asset}/sing-box" \
-    && wget -q -O /usr/local/bin/jq "https://github.com/jqlang/jq/releases/download/jq-${JQ_VERSION}/${jq_asset}" \
-    && chmod 755 /usr/local/bin/sing-box /usr/local/bin/jq
+    && wget -qO- "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/${asset}.tar.gz" \
+        | tar xzf - -C /usr/local/bin --strip-components=1 "${asset}/sing-box" \
+    && chmod 755 /usr/local/bin/sing-box
 
 FROM ${ALPINE_IMAGE}
 
-COPY --from=download /usr/local/bin/ /usr/local/bin/
+RUN apk add --no-cache jq
+
+COPY --from=download /usr/local/bin/sing-box /usr/local/bin/sing-box
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-ENV SNI=music.apple.com
+ENV SNI=music.apple.com \
+    IP_PREFER=ipv4
 
 WORKDIR /sing-box
 EXPOSE 30000/tcp
