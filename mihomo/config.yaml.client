@@ -24,49 +24,56 @@ external-ui-url: "https://cdn.gh-proxy.org/github.com/Zephyruso/zashboard/releas
 
 tun:
   enable: true
-  stack: mixed
+  stack: mips
+  congestion-controller: bbr3
   dns-hijack: ["any:53", "tcp://any:53"]
   device: mihomo
   auto-route: true
   auto-redirect: true
   auto-detect-interface: true
-  mtu: 1492
+  mtu: 9000
   route-exclude-address:
     - 172.20.1.0/24
+    - 192.168.1.1/32
   exclude-uid:
     - 999
+    - 997
 
 dns:
   enable: true
   prefer-h3: false
   cache-algorithm: arc
   enhanced-mode: fake-ip
-  listen: 192.168.5.1:1053
+  listen: 127.0.0.1:1053
   ipv6: false
-  respect-rules: true
   fake-ip-range: 198.18.0.1/16
+  # https://github.com/MetaCubeX/mihomo/issues/3064
+  # fake-ip-range6: 2001:2::/48
   fake-ip-filter-mode: blacklist
   fake-ip-filter:
     - "rule-set:private-domain"
     - "rule-set:ntp-domain"
     - "rule-set:connectivity-domain"
-  default-nameserver: 
-    - 223.5.5.5
-    - 1.12.12.12
-    - 180.184.1.1
-    - 61.139.2.69
-    - 180.76.76.76
+    - "rule-set:stun-domain"
+  default-nameserver:
+    - "tls://223.5.5.5:853"
+    - "tls://223.6.6.6:853"
   nameserver:
-    - https://1.1.1.1/dns-query
-    - https://8.8.8.8/dns-query
+    - "https://1.1.1.1/dns-query#🔄 Fallback"
+    - "https://8.8.8.8/dns-query#🔄 Fallback"
   proxy-server-nameserver:
-    - https://dns.alidns.com/dns-query
-    - https://doh.pub/dns-query
+    - "https://dns.alidns.com/dns-query"
+    - "https://doh.pub/dns-query"
+  direct-nameserver:
+    - "https://dns.alidns.com/dns-query"
+    - "https://doh.pub/dns-query"
+  direct-nameserver-follow-policy: false
   nameserver-policy:
-    "+.ping0.cc": rcode://success
-    "rule-set:cn-domain,kaspersky-domain,private-domain,ntp-domain,connectivity-domain":
-      - https://dns.alidns.com/dns-query
-      - https://doh.pub/dns-query
+    "+.ping0.cc":
+      - rcode://success
+    "rule-set:private-domain,ntp-domain,connectivity-domain,stun-domain":
+      - "https://dns.alidns.com/dns-query"
+      - "https://doh.pub/dns-query"
 
 geo-auto-update: true
 geo-update-interval: 72
@@ -94,9 +101,9 @@ proxies:
       mode: mips
     server: <IP>
     port: <PORT>
-    ip: 10.8.0.3/32
-    mtu: 1400
-    public-key: <PUBLICK-KEY>
+    ip: 10.8.0.2/32
+    mtu: 1360
+    public-key: <PUBLIC-KEY>
     private-key: <PRIVATE-KEY>
     udp: true
 
@@ -108,9 +115,11 @@ anchor:
 proxy-groups:
   - { name: 🔄 Fallback, type: fallback, use: [Airport1] }
   - { name: 🚀 代理, <<: *airport-select }
-  - { name: 🐳 Docker, <<: *airport-select }
   - { name: 🔎 Google, <<: *airport-select }
   - { name: 🪟 Microsoft, <<: *airport-select }
+  - { name: 🐳 Docker, <<: *airport-select }
+  - { name: 🐦 X, <<: *airport-select }
+  - { name: 🎵 TikTok, <<: *airport-select }
   - { name: ♾️ Meta, <<: *airport-select }
   - { name: 🐱 CodeRepo, <<: *airport-select }
   - { name: 🤖 AI, <<: *airport-select }
@@ -130,6 +139,7 @@ rules:
   - RULE-SET,httpdns-cn-domain,REJECT
   - RULE-SET,win-spy-domain,REJECT
   - DOMAIN-SUFFIX,ping0.cc,REJECT
+  - AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,geolocation-!cn)),REJECT
 
   - IP-CIDR,10.46.96.0/22,wg-cloud,no-resolve
   - IP-CIDR,10.8.0.0/24,wg-cloud,no-resolve
@@ -146,10 +156,12 @@ rules:
   - RULE-SET,google-domain,🔎 Google
   - RULE-SET,gitlab-domain,🐱 CodeRepo
   - RULE-SET,github-domain,🐱 CodeRepo
+  - RULE-SET,x-domain,🐦 X
   - RULE-SET,microsoft-cn-domain,🪟 Microsoft
   - RULE-SET,microsoft-domain,🪟 Microsoft
-  - RULE-SET,meta-domain,♾️ Meta
   - RULE-SET,ai-domain,🤖 AI
+  - RULE-SET,tiktok-domain,🎵 TikTok
+  - RULE-SET,meta-domain,♾️ Meta
   - RULE-SET,docker-domain,🐳 Docker
   - RULE-SET,speedtest-domain,📡 Speedtest
   - RULE-SET,telegram-domain,🛩️ Telegram
@@ -162,6 +174,7 @@ rules:
   - RULE-SET,adobe-domain,🚀 代理
 
   - RULE-SET,apple-ip,🍎 Apple,no-resolve
+  - RULE-SET,x-ip,🐦 X,no-resolve
   - RULE-SET,google-ip,🔎 Google,no-resolve
   - RULE-SET,telegram-ip,🛩️ Telegram,no-resolve
   - RULE-SET,netflix-ip,🎥 NETFLIX,no-resolve
@@ -204,11 +217,15 @@ rule-providers:
   spotify-domain: { <<: *rule-domain, url: "https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/spotify.mrs" }
   line-domain: { <<: *rule-domain, url: "https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/line.mrs" }
   adobe-domain: { <<: *rule-domain, url: "https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/adobe.mrs" }
+  x-domain: { <<: *rule-domain, url: "https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/x.mrs" }
+  tiktok-domain: { <<: *rule-domain, url: "https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/tiktok.mrs" }
+  stun-domain: { <<: *rule-domain, url: "https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-stun.mrs" }
 
   apple-ip: { <<: *rule-ip, url: "https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geoip/apple.mrs" }
   google-ip: { <<: *rule-ip, url: "https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/google.mrs" }
   telegram-ip: { <<: *rule-ip, url: "https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/telegram.mrs" }
   netflix-ip: { <<: *rule-ip, url: "https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/netflix.mrs" }
+  x-ip: { <<: *rule-ip, url: "https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/twitter.mrs" }
 
   cn-domain: { <<: *rule-domain, url: "https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/cn.mrs" }
   gfw-domain: { <<: *rule-domain, url: "https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/gfw.mrs" }
