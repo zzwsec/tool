@@ -1,0 +1,26 @@
+{
+  "outbounds": [
+    {
+      "type": "vless",
+      "tag": "landing-out",
+      "server": "<B_SERVER>",
+      "server_port": 64935,
+      "uuid": "<B_UUID>",
+      "flow": "xtls-rprx-vision",
+      "packet_encoding": "xudp",
+      "tls": {
+        "enabled": true,
+        "server_name": "<B_REALITY_SNI>",
+        "utls": {
+          "enabled": true,
+          "fingerprint": "firefox"
+        },
+        "reality": {
+          "enabled": true,
+          "public_key": "<B_REALITY_PUBLIC_KEY>",
+          "short_id": "<B_SHORT_ID>"
+        }
+      }
+    }
+  ]
+}

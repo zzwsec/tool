@@ -1,0 +1,46 @@
+{
+  "log": {
+    "level": "warn",
+    "output": "/var/log/sing-box/access.log",
+    "timestamp": true
+  },
+  "dns": {
+    "servers": [
+      {
+        "type": "local",
+        "tag": "local-dns"
+      }
+    ],
+    "final": "local-dns",
+    "strategy": "prefer_ipv4"
+  },
+  "http_clients": [
+    {
+      "tag": "direct-http"
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "direct",
+      "tag": "direct-out"
+    }
+  ],
+  "route": {
+    "default_domain_resolver": "local-dns",
+    "default_http_client": "direct-http",
+    "rule_set": [
+      {
+        "type": "remote",
+        "tag": "geosite-meituan",
+        "format": "binary",
+        "url": "https://fastly.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-meituan.srs",
+        "update_interval": "1d"
+      }
+    ]
+  },
+  "experimental": {
+    "cache_file": {
+      "enabled": true
+    }
+  }
+}

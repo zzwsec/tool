@@ -1,0 +1,36 @@
+proxies:
+  - name: vless-reality
+    type: vless
+    server: "<SERVER_IP_OR_DOMAIN>"
+    port: 64935
+    uuid: "<UUID>"
+    flow: xtls-rprx-vision
+    tls: true
+    servername: "<REALITY_SNI>"
+    client-fingerprint: firefox
+    reality-opts:
+      public-key: "<REALITY_PUBLIC_KEY>"
+      short-id: "<SHORT_ID>"
+      support-x25519mlkem768: false
+    network: tcp
+    udp: true
+    packet-encoding: xudp
+
+  - name: hy2-ca
+    type: hysteria2
+    server: "<SERVER_IP_OR_DOMAIN>"
+    port: 54367
+    password: "<HY2_PASSWORD>"
+    sni: hy2.example.com
+    alpn:
+      - h3
+
+  # 自签 IP 证书节点（需同步填写实际证书 SHA-256 指纹）
+  # - name: hy2-self-signed
+  #   type: hysteria2
+  #   server: "<SERVER_IP>"
+  #   port: 54367
+  #   password: "<HY2_PASSWORD>"
+  #   fingerprint: "<SHA256_CERT_FINGERPRINT>"
+  #   alpn:
+  #     - h3

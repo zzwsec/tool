@@ -1,0 +1,12 @@
+{
+  "outbounds": [
+    {
+      "type": "shadowsocks",
+      "tag": "landing-out",
+      "server": "<B_SERVER>",
+      "server_port": 39080,
+      "method": "2022-blake3-aes-128-gcm",
+      "password": "<B_SS_PASSWORD>"
+    }
+  ]
+}

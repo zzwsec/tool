@@ -1,0 +1,36 @@
+{
+  "certificate_providers": [
+    {
+      "type": "acme",
+      "tag": "hy2-cert",
+      "domain": [
+        "hy2.example.com"
+      ],
+      "email": "admin@example.com",
+      "provider": "letsencrypt",
+      "data_directory": "/var/lib/sing-box/acme",
+      "key_type": "p256",
+      "disable_tls_alpn_challenge": true,
+      "http_client": "direct-http"
+    }
+  ],
+  "inbounds": [
+    {
+      "type": "hysteria2",
+      "tag": "hy2-in",
+      "listen": "::",
+      "listen_port": 54367,
+      "users": [
+        {
+          "name": "my-hy2",
+          "password": "<HY2_PASSWORD>"
+        }
+      ],
+      "tls": {
+        "enabled": true,
+        "server_name": "hy2.example.com",
+        "certificate_provider": "hy2-cert"
+      }
+    }
+  ]
+}

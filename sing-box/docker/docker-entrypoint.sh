@@ -158,6 +158,7 @@ write_client_configs() {
   network: tcp
   tls: true
   udp: true
+  packet-encoding: xudp
   flow: xtls-rprx-vision
   servername: "${SNI}"
   client-fingerprint: firefox

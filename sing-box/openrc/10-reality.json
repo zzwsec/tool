@@ -1,0 +1,31 @@
+{
+  "inbounds": [
+    {
+      "type": "vless",
+      "tag": "reality-in",
+      "listen": "::",
+      "listen_port": 64935,
+      "users": [
+        {
+          "uuid": "<UUID>",
+          "flow": "xtls-rprx-vision"
+        }
+      ],
+      "tls": {
+        "enabled": true,
+        "server_name": "<REALITY_SNI>",
+        "reality": {
+          "enabled": true,
+          "handshake": {
+            "server": "<REALITY_SNI>",
+            "server_port": 443
+          },
+          "private_key": "<REALITY_PRIVATE_KEY>",
+          "short_id": [
+            "<SHORT_ID>"
+          ]
+        }
+      }
+    }
+  ]
+}

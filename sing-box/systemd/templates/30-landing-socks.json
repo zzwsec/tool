@@ -1,0 +1,13 @@
+{
+  "outbounds": [
+    {
+      "type": "socks",
+      "tag": "landing-out",
+      "server": "<B_SERVER>",
+      "server_port": 1080,
+      "version": "5",
+      "username": "<B_USER>",
+      "password": "<B_PASSWORD>"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "inbounds": [
+    {
+      "type": "hysteria2",
+      "tag": "hy2-in",
+      "listen": "::",
+      "listen_port": 54367,
+      "users": [
+        {
+          "name": "my-hy2",
+          "password": "<HY2_PASSWORD>"
+        }
+      ],
+      "tls": {
+        "enabled": true,
+        "certificate_path": "/etc/sing-box/tls/fullchain.pem",
+        "key_path": "/etc/sing-box/tls/privkey.pem"
+      }
+    }
+  ]
+}

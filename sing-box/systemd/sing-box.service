@@ -1,0 +1,22 @@
+[Unit]
+Description=sing-box service
+Documentation=https://sing-box.sagernet.org/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=sing-box
+Group=sing-box
+StateDirectory=sing-box
+LogsDirectory=sing-box
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ExecStartPre=/usr/local/bin/sing-box check -D /var/lib/sing-box -c /etc/sing-box/config.json -C /etc/sing-box/conf.d
+ExecStart=/usr/local/bin/sing-box run -D /var/lib/sing-box -c /etc/sing-box/config.json -C /etc/sing-box/conf.d
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

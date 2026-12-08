@@ -1,0 +1,15 @@
+{
+  "route": {
+    "rules": [
+      {
+        "action": "resolve",
+        "server": "local-dns"
+      },
+      {
+        "ip_is_private": true,
+        "action": "reject"
+      }
+    ],
+    "final": "direct-out"
+  }
+}

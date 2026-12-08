@@ -1,0 +1,41 @@
+#!/sbin/openrc-run
+
+name="sing-box"
+description="sing-box service"
+
+command="/usr/local/bin/sing-box"
+command_args="run -D /var/lib/sing-box -c /etc/sing-box/config.json -C /etc/sing-box/conf.d"
+command_user="sing-box:sing-box"
+
+supervisor="supervise-daemon"
+pidfile="/run/${RC_SVCNAME}.pid"
+respawn_delay=5
+respawn_max=0
+
+extra_commands="checkconfig"
+extra_started_commands="reload"
+
+depend() {
+    need net
+    after firewall
+    use dns logger
+}
+
+checkconfig() {
+    checkpath -d -o sing-box:sing-box -m 0750 /var/lib/sing-box /var/log/sing-box
+    ebegin "Checking ${name} configuration"
+    su -s /bin/sh sing-box -c \
+        "${command} check -D /var/lib/sing-box -c /etc/sing-box/config.json -C /etc/sing-box/conf.d"
+    eend $?
+}
+
+start_pre() {
+    checkconfig
+}
+
+reload() {
+    checkconfig || return 1
+    ebegin "Reloading ${name}"
+    supervise-daemon "${RC_SVCNAME}" --signal HUP --pidfile "${pidfile}"
+    eend $?
+}

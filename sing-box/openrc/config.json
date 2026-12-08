@@ -1,0 +1,76 @@
+{
+  "log": {
+    "level": "warn",
+    "output": "/var/log/sing-box/access.log",
+    "timestamp": true
+  },
+  "dns": {
+    "servers": [
+      {
+        "type": "local",
+        "tag": "local-dns"
+      }
+    ],
+    "final": "local-dns",
+    "strategy": "prefer_ipv4"
+  },
+  "http_clients": [
+    {
+      "tag": "direct-http"
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "direct",
+      "tag": "direct-out"
+    }
+  ],
+  "route": {
+    "default_domain_resolver": "local-dns",
+    "default_http_client": "direct-http",
+    "rule_set": [
+      {
+        "type": "remote",
+        "tag": "geosite-meituan",
+        "format": "binary",
+        "url": "https://fastly.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-meituan.srs",
+        "update_interval": "1d"
+      }
+    ],
+    "rules": [
+      {
+        "action": "sniff"
+      },
+      {
+        "protocol": "bittorrent",
+        "action": "reject"
+      },
+      {
+        "domain_suffix": [
+          "ping0.cc"
+        ],
+        "action": "reject"
+      },
+      {
+        "rule_set": [
+          "geosite-meituan"
+        ],
+        "action": "reject"
+      },
+      {
+        "action": "resolve",
+        "server": "local-dns"
+      },
+      {
+        "ip_is_private": true,
+        "action": "reject"
+      }
+    ],
+    "final": "direct-out"
+  },
+  "experimental": {
+    "cache_file": {
+      "enabled": true
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "dns": {
+    "servers": [
+      {
+        "type": "https",
+        "tag": "remote-dns",
+        "server": "1.1.1.1",
+        "server_port": 443,
+        "path": "/dns-query",
+        "tls": {
+          "enabled": true,
+          "server_name": "cloudflare-dns.com"
+        },
+        "detour": "landing-out"
+      }
+    ]
+  },
+  "route": {
+    "rules": [
+      {
+        "action": "resolve",
+        "server": "remote-dns",
+        "strategy": "prefer_ipv4"
+      },
+      {
+        "ip_is_private": true,
+        "action": "reject"
+      }
+    ],
+    "final": "landing-out"
+  }
+}

@@ -135,7 +135,7 @@ jobs:
     uses: ./.github/workflows/_docker-multiarch.yaml
     with:
       image_name: sing-box
-      context: sing-box
+      context: sing-box/docker
       build_args: |
         ALPINE_IMAGE=${{ needs.check.outputs.alpine_image }}
         SING_BOX_VERSION=${{ needs.check.outputs.sing_box_version }}

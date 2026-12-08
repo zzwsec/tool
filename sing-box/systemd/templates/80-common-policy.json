@@ -1,0 +1,25 @@
+{
+  "route": {
+    "rules": [
+      {
+        "action": "sniff"
+      },
+      {
+        "protocol": "bittorrent",
+        "action": "reject"
+      },
+      {
+        "domain_suffix": [
+          "ping0.cc"
+        ],
+        "action": "reject"
+      },
+      {
+        "rule_set": [
+          "geosite-meituan"
+        ],
+        "action": "reject"
+      }
+    ]
+  }
+}
