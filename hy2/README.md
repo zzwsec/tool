@@ -1,55 +1,46 @@
-# Hysteria 2 一键安装脚本
+# Hysteria 2
 
-支持 Debian/Ubuntu（`apt`）、RHEL/Rocky/Fedora（`dnf`）以及 Alpine Linux（`apk` + OpenRC）。
+[服务端配置](https://v2.hysteria.network/zh/docs/advanced/Full-Server-Config/) · [安装脚本](install.sh) · amd64 / arm64
 
-## 使用方法
+## 📦 安装
 
-### 1. 默认模式：IP 自签证书
-
-无参数直接运行，自动获取公网 IP 生成自签 IP 证书并启动服务：
+支持 apt、dnf 和 apk。默认生成公网 IP 自签证书，监听 `443/udp`，安装后输出 Mihomo 配置和分享链接。
 
 ```sh
-curl -sSfL https://raw.githubusercontent.com/zzwsec/tool/refs/heads/main/hy2/install.sh | sh
+curl -fsSL -Y 1024 https://raw.githubusercontent.com/zzwsec/tool/main/hy2/install.sh | sh
 ```
 
-也支持通过参数自定义密码（`-p`）、监听端口（`-P`）、带宽限制（`-U` / `-D`）：
+### Cloudflare ACME
+
+脚本会创建或更新域名的 A 记录，指向本机公网 IPv4 并关闭代理。`-d`、`-t`、`-e` 需同时传入。
 
 ```sh
-curl -sSfL https://raw.githubusercontent.com/zzwsec/tool/refs/heads/main/hy2/install.sh | sh -s -- -P 8443
+curl -fsSL -Y 1024 https://raw.githubusercontent.com/zzwsec/tool/main/hy2/install.sh |
+    sh -s -- -d hy.example.com -t "$CF_API_TOKEN" -e admin@example.com
 ```
 
-### 2. Cloudflare ACME 模式：自动签发真实证书
+## ⚙️ 参数
 
-当传入 `-d` / `-t` / `-e` 时自动启用 Cloudflare DNS 验证并签发真实证书（三者必填）：
+| 参数 | 含义 | 默认值 |
+| --- | --- | --- |
+| `-P` | UDP 端口 | `443` |
+| `-p` | 连接密码 | 随机生成 |
+| `-U` / `-D` | 服务端上行 / 下行，Mbps | 不限 |
+| `-d` | 证书域名 | — |
+| `-t` | Cloudflare API Token | — |
+| `-e` | ACME 邮箱 | — |
+| `-z` | Cloudflare Zone | 去掉域名的第一段 |
+
+## 📋 日志
+
+配置文件为 `/etc/hysteria/config.yaml`。ACME 首次签发结果见服务日志。
 
 ```sh
-curl -sSfL https://raw.githubusercontent.com/zzwsec/tool/refs/heads/main/hy2/install.sh | sh -s -- \
-  -d abc.example.com -t cf_token -e example@gmail.com
+# systemd
+journalctl -u hysteria-server -f
 ```
 
-## 参数说明
-
-| 参数 | 说明 |
-| --- | --- |
-| `-d` | ACME 签发域名（传入后启用 CF ACME 模式） |
-| `-t` | Cloudflare API Token（传入后启用 CF ACME 模式） |
-| `-e` | ACME 邮箱（传入后启用 CF ACME 模式） |
-| `-z` | Cloudflare Zone 名称（可选，默认取 `-d` 的主域名） |
-| `-p` | 连接密码（可选，默认随机生成 16 位十六进制字符串） |
-| `-P` | 监听端口（可选，默认 `443`） |
-| `-U` | 服务端上行 / 客户端下行带宽上限，单位 Mbps（可选，默认不限制） |
-| `-D` | 服务端下行 / 客户端上行带宽上限，单位 Mbps（可选，默认不限制） |
-| `-h` | 显示帮助信息 |
-
-## 验证证书签发 / 查看日志
-
-Cloudflare ACME 模式首次启动时，证书签发通常需要 10~30 秒。看到日志中出现 `certificate obtained successfully` 与 `server up and running` 即表示签发完成：
-
-- **systemd（Debian / Ubuntu / RHEL 等）**：
-  ```sh
-  journalctl -u hysteria-server -n 30 --no-pager -l
-  ```
-- **OpenRC（Alpine Linux）**：
-  ```sh
-  tail -n 30 /var/log/hysteria-server.log
-  ```
+```sh
+# OpenRC
+tail -f /var/log/hysteria-server.log
+```

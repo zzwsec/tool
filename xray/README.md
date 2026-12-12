@@ -1,11 +1,13 @@
 # Xray
 
-开箱即用的 VLESS + Vision + REALITY 容器镜像，支持 `linux/amd64` 与 `linux/arm64`。
+[![xray](https://github.com/zzwsec/tool/actions/workflows/xray.yaml/badge.svg?branch=main)](https://github.com/zzwsec/tool/actions/workflows/xray.yaml)
 
-## 快速启动
+VLESS + Vision + REALITY 容器镜像，支持 `linux/amd64` 与 `linux/arm64`。
+
+## 🚀 启动
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/zzwsec/tool/refs/heads/main/xray/docker-compose.yaml
+curl -fsSLO -Y 1024 https://raw.githubusercontent.com/zzwsec/tool/main/xray/docker-compose.yaml
 docker compose up -d
 docker compose logs -n 50
 ```
@@ -18,13 +20,13 @@ docker compose logs -n 50
 | `mihomo.yaml` | 可直接贴入 Mihomo `proxies:` 的节点配置（含 `support-x25519mlkem768: true`） |
 | `link.txt` | 标准 `vless://` 分享链接 |
 
-## 常用调整
+## ⚙️ 配置
 
 - **修改伪装域名**：调整 `docker-compose.yaml` 中的 `SNI` 后执行 `docker compose up -d`，会沿用 `xray-data` 卷中的凭证重新生成配置。
 - **出站 IP 优先级**：通过 `IP_PREFER` 控制，`ipv4`（默认，对应 `UseIPv4v6`）或 `ipv6`（对应 `UseIPv6v4`）。
 - **使用自定义配置**：将配置文件挂载到容器内 `/xray/config.json`，entrypoint 会跳过自动生成并直接校验启动。
 
-## 手动构建
+## 🔨 构建
 
 ```sh
 docker buildx build \

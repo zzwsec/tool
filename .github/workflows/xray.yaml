@@ -31,6 +31,10 @@ jobs:
       should_build: ${{ steps.versions.outputs.should_build }}
 
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - name: Compare Xray-core and Docker Hub versions
         id: versions
         shell: bash
@@ -40,13 +44,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ -z "${DOCKERHUB_USERNAME}" ]]; then
-            echo "Repository variable DOCKERHUB_USERNAME is required" >&2
-            exit 1
-          fi
+          : "${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME in repository variables}"
 
           xray_version="$(
-            curl -fsSL --retry 3 \
+            curl -fsSL --connect-timeout 10 -m 30 \
               -H "Accept: application/vnd.github+json" \
               -H "Authorization: Bearer ${GH_TOKEN}" \
               "https://api.github.com/repos/XTLS/Xray-core/releases/latest" \
@@ -57,28 +58,16 @@ jobs:
             exit 1
           fi
 
-          tags_file="${RUNNER_TEMP}/xray-dockerhub-tags"
-          : > "${tags_file}"
-          next_url="https://hub.docker.com/v2/repositories/${DOCKERHUB_USERNAME}/${IMAGE_NAME}/tags?page_size=100"
-          while [[ -n "${next_url}" ]]; do
-            http_code="$(curl -sSL --retry 3 -o "${RUNNER_TEMP}/page.json" -w '%{http_code}' "${next_url}")"
-            if [[ "${http_code}" == "404" ]]; then
-              break
-            elif [[ "${http_code}" != "200" ]]; then
-              echo "Docker Hub API returned HTTP ${http_code}" >&2
-              exit 1
-            fi
-            jq -r '.results[].name' "${RUNNER_TEMP}/page.json" >> "${tags_file}"
-            next_url="$(jq -r '.next // empty' "${RUNNER_TEMP}/page.json")"
-          done
+          source .github/docker-hub.sh
+          tags=$(docker_tags "$DOCKERHUB_USERNAME/$IMAGE_NAME")
 
-          current_version="$(grep -P '^v\d+(\.\d+){2}$' "${tags_file}" | sort -Vu | tail -n 1 || true)"
+          current_version="$(grep -P '^v\d+(\.\d+){2}$' <<< "$tags" | sort -Vu | tail -n 1 || true)"
           current_version="${current_version:-v0.0.0}"
 
           should_build=false
           if [[ "${FORCE_BUILD}" == "true" ]]; then
             should_build=true
-          elif [[ "$(printf '%s\n%s\n' "${current_version}" "${xray_version}" | sort -V | tail -n 1)" != "${current_version}" ]]; then
+          elif newer "${xray_version}" "$current_version"; then
             should_build=true
           fi
 
@@ -94,16 +83,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          alpine_version="$(
-            curl -fsSL --retry 3 "https://hub.docker.com/v2/repositories/library/alpine/tags?page_size=100" \
-              | jq -r '.results[].name' \
-              | grep -P '^\d+(\.\d+){2}$' \
-              | sort -Vu | tail -n 1 || true
-          )"
-          if [[ -z "${alpine_version}" ]]; then
-            echo "Unable to determine the latest stable Alpine version" >&2
-            exit 1
-          fi
+          source .github/docker-hub.sh
+          alpine_version=$(latest_alpine)
           echo "image=alpine:${alpine_version}" >> "${GITHUB_OUTPUT}"
 
       - name: Write job summary

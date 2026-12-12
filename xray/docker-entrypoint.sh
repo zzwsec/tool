@@ -3,50 +3,25 @@ set -eu
 umask 077
 
 data=/xray/data
-config=/xray/config.json
 credentials=$data/credentials.json
-runtime_config=/tmp/config.json
 
-die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+die() { printf '%s\n' "$1" >&2; exit "${2:-1}"; }
 field() { printf '%s\n' "$1" | awk -F ': ' -v k="$2" '$1 == k {print $2; exit}'; }
 
 check_config() {
-    check_output=$(xray run -test -config "$1" 2>&1) || {
-        check_status=$?
-        printf '%s\n' "$check_output" >&2
-        exit "$check_status"
-    }
-}
-
-run_custom_config() {
-    [ -f "$config" ] && [ -s "$config" ] && [ -r "$config" ] \
-        || die "$config exists but must be a readable, non-empty regular file."
-    printf 'Using existing %s.\n' "$config"
-    check_config "$config"
-    exec xray run -config "$config"
-}
-
-configure_environment() {
-    SNI=${SNI:-music.apple.com}
-    IP_PREFER=${IP_PREFER:-ipv4}
-    case "$IP_PREFER" in
-        ipv4) DOMAIN_STRATEGY=UseIPv4v6 ;;
-        ipv6) DOMAIN_STRATEGY=UseIPv6v4 ;;
-        *) die "Invalid IP_PREFER: $IP_PREFER (expected ipv4 or ipv6)" ;;
-    esac
+    # Xray warns about non-443 listeners even when the config is valid.
+    output=$(xray run -test -config "$1" 2>&1) || die "$output" "$?"
 }
 
 prepare_credentials() {
     if [ -e "$credentials" ]; then
         creds=$(jq -er '
-            if type == "object"
-                and (.uuid | type == "string" and length > 0)
-                and (.privateKey | type == "string" and length > 0)
-                and (.shortId | type == "string" and test("^([0-9a-fA-F]{2}){1,8}$"))
-            then [.uuid, .privateKey, .shortId] | @tsv
-            else error("invalid") end
-        ' "$credentials" 2>/dev/null) || die "Invalid credentials file: $credentials"
-        IFS=$(printf '\t') read -r UUID PRIVATE_KEY SHORT_ID <<EOF
+            select(.shortId | test("^([0-9a-fA-F]{2}){1,8}$"))
+            | [.uuid, .privateKey, .shortId]
+            | select(all(type == "string" and length > 0))
+            | @tsv
+        ' "$credentials" 2>/dev/null) || die "Invalid credentials: $credentials"
+        read -r UUID PRIVATE_KEY SHORT_ID <<EOF
 $creds
 EOF
         keys=$(xray x25519 -i "$PRIVATE_KEY")
@@ -62,12 +37,19 @@ EOF
 }
 
 render_server_config() {
+    case "$IP_PREFER" in
+        ipv4) strategy=UseIPv4v6 ;;
+        ipv6) strategy=UseIPv6v4 ;;
+        *) die "Invalid IP_PREFER: $IP_PREFER" ;;
+    esac
+
+    # https://xtls.github.io/config/
     jq -n \
         --arg sni "$SNI" \
         --arg uuid "$UUID" \
         --arg key "$PRIVATE_KEY" \
         --arg sid "$SHORT_ID" \
-        --arg strategy "$DOMAIN_STRATEGY" '
+        --arg strategy "$strategy" '
 {
   log: {loglevel: "warning"},
   inbounds: [{
@@ -160,19 +142,23 @@ EOF
 }
 
 main() {
-    [ "$#" -gt 0 ] && exec "$@"
-    [ -e "$config" ] && run_custom_config
+    [ "$#" -eq 0 ] || exec "$@"
 
-    configure_environment
-    mkdir -p "$data"
-    prepare_credentials
+    config=/xray/config.json
+    if [ -e "$config" ]; then
+        [ -f "$config" ] || die "Not a file: $config"
+        check_config "$config"
+    else
+        config=/tmp/config.json
+        mkdir -p "$data"
+        prepare_credentials
+        render_server_config >"$config"
+        check_config "$config"
+        [ -e "$credentials" ] || save_credentials
+        write_client_configs
+    fi
 
-    render_server_config >"$runtime_config"
-    check_config "$runtime_config"
-    [ -e "$credentials" ] || save_credentials
-
-    write_client_configs
-    exec xray run -config "$runtime_config"
+    exec xray run -config "$config"
 }
 
 main "$@"

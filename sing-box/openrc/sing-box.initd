@@ -6,6 +6,7 @@ description="sing-box service"
 command="/usr/local/bin/sing-box"
 command_args="run -D /var/lib/sing-box -c /etc/sing-box/config.json -C /etc/sing-box/conf.d"
 command_user="sing-box:sing-box"
+capabilities="^cap_net_bind_service"
 
 supervisor="supervise-daemon"
 pidfile="/run/${RC_SVCNAME}.pid"

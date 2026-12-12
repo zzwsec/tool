@@ -75,8 +75,6 @@ dns:
       - "https://dns.alidns.com/dns-query"
       - "https://doh.pub/dns-query"
 
-geo-auto-update: true
-geo-update-interval: 72
 geox-url:
   geoip: https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@release/geoip.dat
   geosite: https://cdn.jsdmirror.com/gh/MetaCubeX/meta-rules-dat@release/geosite.dat

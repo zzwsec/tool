@@ -25,7 +25,7 @@ proxies:
     alpn:
       - h3
 
-  # 自签 IP 证书节点（需同步填写实际证书 SHA-256 指纹）
+  # Pin the SHA-256 fingerprint of the self-signed certificate.
   # - name: hy2-self-signed
   #   type: hysteria2
   #   server: "<SERVER_IP>"

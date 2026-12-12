@@ -10,36 +10,14 @@ CONFIG_FILE="/etc/realm/realm.toml"
 SYSTEMD_SERVICE="/etc/systemd/system/realm.service"
 OPENRC_SERVICE="/etc/init.d/realm"
 
-ARCH_TYPE=""
-INIT_SYSTEM=""
-PACKAGE_TOOL=""
-DOWN_URL=""
 LISTEN="0.0.0.0:5001"
 REMOTE="192.0.2.2:443"
 USE_UDP="false"
 CUSTOM_RULE="false"
-TMP_DIR=""
 
-STEP=0
-TOTAL_STEPS=4
-
-if [ -t 1 ]; then
-    ESC=$(printf '\033')
-    C_CYAN="${ESC}[1;36m"; C_GREEN="${ESC}[1;32m"; C_YELLOW="${ESC}[1;33m"
-    C_RED="${ESC}[1;31m"; C_BOLD="${ESC}[1m"; C_RESET="${ESC}[0m"
-else
-    C_CYAN=""; C_GREEN=""; C_YELLOW=""; C_RED=""; C_BOLD=""; C_RESET=""
-fi
-
-step() { STEP=$((STEP + 1)); printf '\n%s[%d/%d]%s %s%s%s\n' "$C_CYAN" "$STEP" "$TOTAL_STEPS" "$C_RESET" "$C_BOLD" "$1" "$C_RESET"; }
-ok()   { printf '      %s✓%s %s\n' "$C_GREEN" "$C_RESET" "$1"; }
-warn() { printf '      %s!%s %s\n' "$C_YELLOW" "$C_RESET" "$1"; }
-die()  { printf '\n      %s✗ Error:%s %s\n' "$C_RED" "$C_RESET" "$1" >&2; exit "${2:-1}"; }
-
-cleanup() {
-    [ -n "$TMP_DIR" ] && rm -rf "$TMP_DIR" || true
-}
-trap cleanup EXIT
+log()  { printf '%s\n' "$*"; }
+warn() { printf 'Warning: %s\n' "$*" >&2; }
+die()  { printf 'Error: %s\n' "$1" >&2; exit "${2:-1}"; }
 
 usage() {
     cat <<EOF
@@ -52,7 +30,7 @@ Usage:
   -u  Enable UDP relay in addition to TCP (default: TCP only)
   -h  Show help message
 EOF
-    exit 1
+    exit "$1"
 }
 
 parse_args() {
@@ -62,7 +40,8 @@ parse_args() {
             l) arg_l="$OPTARG" ;;
             r) arg_r="$OPTARG" ;;
             u) USE_UDP="true" ;;
-            *) usage ;;
+            h) usage 0 ;;
+            *) usage 1 ;;
         esac
     done
 
@@ -82,8 +61,6 @@ parse_args() {
 }
 
 check_system() {
-    step "Checking system environment"
-
     case "$(uname -m)" in
         x86_64|amd64)  ARCH_TYPE="x86_64" ;;
         aarch64|arm64) ARCH_TYPE="aarch64" ;;
@@ -109,11 +86,10 @@ check_system() {
         die "Unknown package manager." 2
     fi
 
-    ok "Arch: ${ARCH_TYPE} | Init: ${INIT_SYSTEM} | Pkg: ${PACKAGE_TOOL}"
+    log "Arch: ${ARCH_TYPE} | Init: ${INIT_SYSTEM} | Pkg: ${PACKAGE_TOOL}"
 }
 
 install_deps() {
-    step "Checking dependencies"
     local pkgs=""
     for cmd in curl tar gzip; do
         command -v "$cmd" >/dev/null 2>&1 || pkgs="$pkgs $cmd"
@@ -136,38 +112,29 @@ install_deps() {
                 apk add -q --no-cache $pkgs
                 ;;
         esac
-        ok "Installed:${pkgs}"
-    else
-        ok "All dependencies satisfied"
+        log "Installed:${pkgs}"
     fi
 }
 
 download_realm() {
-    step "Downloading Realm"
-    local rc=0 ver=""
-    TMP_DIR=$(mktemp -d)
+    TMP_DIR=$(mktemp -d "${BIN_FILENAME}.XXXXXX")
+    trap 'rm -rf "$TMP_DIR"' EXIT
 
-    curl -fsL -m 15 -o "${TMP_DIR}/realm.tar.gz" "$DOWN_URL" || rc=$?
-    if [ "$rc" -eq 28 ]; then
-        die "Download timed out (>15s): $DOWN_URL"
-    elif [ "$rc" -ne 0 ]; then
-        die "Download failed (curl exit $rc): $DOWN_URL"
+    # Older dash releases only report the last command's exit status.
+    if (set -o pipefail) 2>/dev/null; then
+        set -o pipefail
+        curl -fsSL --connect-timeout 10 -Y 1024 "$DOWN_URL" | tar -xz --no-same-owner -C "$TMP_DIR" realm
+    else
+        curl -fsSL --connect-timeout 10 -Y 1024 "$DOWN_URL" -o "$TMP_DIR/realm.tar.gz"
+        tar -xzf "$TMP_DIR/realm.tar.gz" --no-same-owner -C "$TMP_DIR" realm
     fi
 
-    tar -xzf "${TMP_DIR}/realm.tar.gz" -C "$TMP_DIR" realm
-    chmod 755 "${TMP_DIR}/realm"
-    ver=$("${TMP_DIR}/realm" --version)
-
-    mkdir -p /usr/local/bin
-    mv -f "${TMP_DIR}/realm" "$BIN_FILENAME"
-    rm -rf "$TMP_DIR"
-    TMP_DIR=""
-
-    ok "Installed ${BIN_FILENAME}${ver:+ ($ver)}"
+    chmod 755 "$TMP_DIR/realm"
+    "$TMP_DIR/realm" --version
+    mv -f "$TMP_DIR/realm" "$BIN_FILENAME"
 }
 
 configure_and_start() {
-    step "Configuring and starting service"
     mkdir -p "$CONFIG_DIR"
 
     cat > "$CONFIG_FILE" <<EOF
@@ -239,14 +206,10 @@ EOF
 
     local proto="TCP"
     if [ "$USE_UDP" = "true" ]; then proto="TCP+UDP"; fi
-    ok "realm is running (${LISTEN} -> ${REMOTE}, ${proto})"
+    log "realm is running (${LISTEN} -> ${REMOTE}, ${proto})"
 
     if [ "$CUSTOM_RULE" = "false" ]; then
-        if [ "$INIT_SYSTEM" = "systemd" ]; then
-            warn "Default target active. Edit ${CONFIG_FILE} and run: systemctl restart realm"
-        else
-            warn "Default target active. Edit ${CONFIG_FILE} and run: rc-service realm restart"
-        fi
+        warn "Edit $CONFIG_FILE and restart realm to replace the example target."
     fi
 }
 

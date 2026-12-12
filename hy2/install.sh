@@ -11,43 +11,19 @@ SYSTEMD_SERVICE="/etc/systemd/system/hysteria-server.service"
 OPENRC_SERVICE="/etc/init.d/hysteria-server"
 CF_API_TEST_URL="https://api.cloudflare.com/client/v4/user/tokens/verify"
 
-ARCH_TYPE=""
-INIT_SYSTEM=""
-PACKAGE_TOOL=""
 CERT_MODE="self-signed"
 PORT="443"
-DOWN_URL=""
 ACME_DOMAIN=""
 ACME_EMAIL=""
 CF_API_TOKEN=""
 ZONE_NAME=""
-SERVER_ADDR=""
-CERT_FINGERPRINT=""
 PASSWORD=""
 UP_MBPS=""
 DOWN_MBPS=""
-TMP_BIN=""
 
-STEP=0
-TOTAL_STEPS=5
-
-if [ -t 1 ]; then
-    ESC=$(printf '\033')
-    C_CYAN="${ESC}[1;36m"; C_GREEN="${ESC}[1;32m"; C_YELLOW="${ESC}[1;33m"
-    C_RED="${ESC}[1;31m"; C_BOLD="${ESC}[1m"; C_DIM="${ESC}[2m"; C_RESET="${ESC}[0m"
-else
-    C_CYAN=""; C_GREEN=""; C_YELLOW=""; C_RED=""; C_BOLD=""; C_DIM=""; C_RESET=""
-fi
-
-step() { STEP=$((STEP + 1)); printf '\n%s[%d/%d]%s %s%s%s\n' "$C_CYAN" "$STEP" "$TOTAL_STEPS" "$C_RESET" "$C_BOLD" "$1" "$C_RESET"; }
-ok()   { printf '      %s✓%s %s\n' "$C_GREEN" "$C_RESET" "$1"; }
-warn() { printf '      %s!%s %s\n' "$C_YELLOW" "$C_RESET" "$1"; }
-die()  { printf '\n      %s✗ Error:%s %s\n' "$C_RED" "$C_RESET" "$1" >&2; exit "${2:-1}"; }
-
-cleanup() {
-    [ -n "$TMP_BIN" ] && rm -f "$TMP_BIN" || true
-}
-trap cleanup EXIT
+log()  { printf '%s\n' "$*"; }
+warn() { printf 'Warning: %s\n' "$*" >&2; }
+die()  { printf 'Error: %s\n' "$1" >&2; exit "${2:-1}"; }
 
 usage() {
     cat <<EOF
@@ -65,7 +41,7 @@ Usage:
   -D  Server download / client upload limit in Mbps (default: unlimited)
   -h  Show help message
 EOF
-    exit 1
+    exit "$1"
 }
 
 parse_args() {
@@ -79,13 +55,13 @@ parse_args() {
             z) ZONE_NAME="$OPTARG" ;;
             U) UP_MBPS="$OPTARG" ;;
             D) DOWN_MBPS="$OPTARG" ;;
-            *) usage ;;
+            h) usage 0 ;;
+            *) usage 1 ;;
         esac
     done
 
     if [ -n "$CF_API_TOKEN" ] || [ -n "$ACME_DOMAIN" ] || [ -n "$ACME_EMAIL" ] || [ -n "$ZONE_NAME" ]; then
         CERT_MODE="acme"
-        TOTAL_STEPS=6
         if [ -z "$CF_API_TOKEN" ] || [ -z "$ACME_DOMAIN" ] || [ -z "$ACME_EMAIL" ]; then
             die "-t (Token), -d (Domain), and -e (Email) are required for CF ACME mode."
         fi
@@ -95,8 +71,6 @@ parse_args() {
 }
 
 check_system() {
-    step "Checking system environment"
-
     case "$(uname -m)" in
         x86_64|amd64) ARCH_TYPE="amd64" ;;
         aarch64|arm64) ARCH_TYPE="arm64" ;;
@@ -122,22 +96,17 @@ check_system() {
         die "Unknown package manager." 2
     fi
 
-    ok "Arch: ${ARCH_TYPE} | Init: ${INIT_SYSTEM} | Pkg: ${PACKAGE_TOOL}"
+    log "Arch: ${ARCH_TYPE} | Init: ${INIT_SYSTEM} | Pkg: ${PACKAGE_TOOL}"
 }
 
 install_deps() {
-    step "Checking dependencies"
     local pkgs=""
-    for cmd in curl openssl; do
+    for cmd in curl openssl jq; do
         command -v "$cmd" >/dev/null 2>&1 || pkgs="$pkgs $cmd"
     done
-    if [ "$CERT_MODE" = "acme" ] && ! command -v jq >/dev/null 2>&1; then
-        pkgs="$pkgs jq"
-    fi
 
     if [ "$PACKAGE_TOOL" = "apk" ]; then
         [ -f /etc/ssl/certs/ca-certificates.crt ] || pkgs="$pkgs ca-certificates"
-        command -v setcap >/dev/null 2>&1 || pkgs="$pkgs libcap"
     fi
 
     if [ -n "$pkgs" ]; then
@@ -153,9 +122,7 @@ install_deps() {
                 apk add -q --no-cache $pkgs
                 ;;
         esac
-        ok "Installed:${pkgs}"
-    else
-        ok "All dependencies satisfied"
+        log "Installed:${pkgs}"
     fi
 
     if [ -z "$PASSWORD" ]; then
@@ -180,32 +147,26 @@ get_public_ip() {
 }
 
 validate_cf_token() {
-    step "Verifying Cloudflare API token"
     local resp
-    resp=$(curl -sS "${CF_API_TEST_URL}" -H "Authorization: Bearer ${CF_API_TOKEN}")
+    resp=$(curl -sS -m 15 "${CF_API_TEST_URL}" -H "Authorization: Bearer ${CF_API_TOKEN}")
     if ! printf '%s' "$resp" | jq -e '.success == true and .result.status == "active"' >/dev/null 2>&1; then
         die "CF token is not valid or lacks permissions."
     fi
-    ok "Token is valid and active"
+    log "Token is valid and active"
 }
 
 fetch_bin() {
-    local rc=0
-    curl -fsL -m 15 -o "$TMP_BIN" "$1" || rc=$?
-    if [ "$rc" -eq 28 ]; then
-        die "Download timed out (>15s): $1"
-    elif [ "$rc" -ne 0 ]; then
-        return "$rc"
-    fi
-    chmod 755 "$TMP_BIN"
+    curl -fsSL --connect-timeout 10 -Y 1024 -o "$TMP_BIN" "$1" &&
+        chmod 755 "$TMP_BIN"
 }
 
 download_hysteria() {
-    step "Downloading Hysteria 2"
     local out="" ver="" tag=""
     TMP_BIN=$(mktemp "${BIN_FILENAME}.XXXXXX")
+    trap 'rm -f "$TMP_BIN"' EXIT
 
-    if [ "$ARCH_TYPE" = "amd64" ] && fetch_bin "${DOWN_URL}-avx" && out=$("$TMP_BIN" version 2>/dev/null); then
+    if [ "$ARCH_TYPE" = "amd64" ] && fetch_bin "${DOWN_URL}-avx" &&
+        out=$("$TMP_BIN" version 2>/dev/null); then
         tag=" [AVX]"
     else
         if [ "$ARCH_TYPE" = "amd64" ]; then
@@ -216,31 +177,32 @@ download_hysteria() {
     fi
 
     mv -f "$TMP_BIN" "$BIN_FILENAME"
-    TMP_BIN=""
+    trap - EXIT
     ver=$(printf '%s\n' "$out" | sed -n 's/^Version:[[:space:]]*//p')
-    ok "Installed ${BIN_FILENAME}${ver:+ ($ver)}${tag}"
+    log "Installed ${BIN_FILENAME}${ver:+ ($ver)}${tag}"
 }
 
+# https://developers.cloudflare.com/api/resources/dns/subresources/records/
 setup_dns() {
-    step "Configuring Cloudflare DNS"
     local ip zone_id resp record_id record_ip record_proxied method url action err_msg
     ip=$(get_public_ip)
 
-    zone_id=$(curl -sS "https://api.cloudflare.com/client/v4/zones?name=${ZONE_NAME}" \
+    zone_id=$(curl -sS -m 15 "https://api.cloudflare.com/client/v4/zones?name=${ZONE_NAME}" \
       -H "Authorization: Bearer ${CF_API_TOKEN}" | jq -r '.result[0].id // empty')
 
     if [ -z "$zone_id" ]; then
         die "Unable to obtain Zone ID for ${ZONE_NAME}."
     fi
 
-    resp=$(curl -sS "https://api.cloudflare.com/client/v4/zones/${zone_id}/dns_records?type=A&name=${ACME_DOMAIN}" \
+    resp=$(curl -sS -m 15 "https://api.cloudflare.com/client/v4/zones/${zone_id}/dns_records?type=A&name=${ACME_DOMAIN}" \
       -H "Authorization: Bearer ${CF_API_TOKEN}")
+    printf '%s' "$resp" | jq -e '.success' >/dev/null || die "Cloudflare DNS lookup failed."
     record_id=$(printf '%s' "$resp" | jq -r '.result[0].id // empty')
     record_ip=$(printf '%s' "$resp" | jq -r '.result[0].content // empty')
-    record_proxied=$(printf '%s' "$resp" | jq -r '.result[0].proxied // empty')
+    record_proxied=$(printf '%s' "$resp" | jq -r '.result[0].proxied')
 
     if [ -n "$record_id" ] && [ "$record_ip" = "$ip" ] && [ "$record_proxied" = "false" ]; then
-        ok "A record unchanged: ${ACME_DOMAIN} -> ${ip}"
+        log "A record unchanged: ${ACME_DOMAIN} -> ${ip}"
         return 0
     fi
 
@@ -254,13 +216,13 @@ setup_dns() {
         action="added"
     fi
 
-    resp=$(curl -sS -X "$method" "$url" \
+    resp=$(curl -sS -m 15 -X "$method" "$url" \
       -H "Authorization: Bearer ${CF_API_TOKEN}" \
       -H "Content-Type: application/json" \
       --data "{\"type\":\"A\",\"name\":\"${ACME_DOMAIN}\",\"content\":\"${ip}\",\"ttl\":60,\"proxied\":false}")
 
     if printf '%s' "$resp" | jq -e '.success == true' >/dev/null 2>&1; then
-        ok "A record ${action}: ${ACME_DOMAIN} -> ${ip}"
+        log "A record ${action}: ${ACME_DOMAIN} -> ${ip}"
     else
         err_msg=$(printf '%s' "$resp" | jq -r '.errors[0].message // "unknown error"')
         warn "Failed to update DNS (${err_msg})"
@@ -268,7 +230,6 @@ setup_dns() {
 }
 
 generate_self_signed_cert() {
-    step "Generating self-signed IP certificate"
     mkdir -p "$CONFIG_DIR"
     SERVER_ADDR=$(get_public_ip)
 
@@ -281,12 +242,13 @@ generate_self_signed_cert() {
 
     chmod 600 "${CONFIG_DIR}/server.key"
     CERT_FINGERPRINT=$(openssl x509 -noout -fingerprint -sha256 -in "${CONFIG_DIR}/server.crt" | cut -d'=' -f2)
-    ok "IP: ${SERVER_ADDR}"
+    log "IP: ${SERVER_ADDR}"
 }
 
 configure_and_start() {
-    step "Configuring and starting service"
+    PASSWORD_YAML=$(printf '%s' "$PASSWORD" | jq -Rs .)
     mkdir -p "$CONFIG_DIR"
+    chmod 700 "$CONFIG_DIR"
 
     if [ "$CERT_MODE" = "acme" ]; then
         mkdir -p "${CONFIG_DIR}/acme"
@@ -331,7 +293,7 @@ outbounds:
 
 auth:
   type: password
-  password: ${PASSWORD}
+  password: ${PASSWORD_YAML}
 EOF
 
     if ! id "hysteria" >/dev/null 2>&1; then
@@ -344,6 +306,7 @@ EOF
             chown hysteria:hysteria /var/lib/hysteria
         fi
     fi
+    chmod 600 "$CONFIG_DIR/config.yaml"
     chown -R hysteria:hysteria "$CONFIG_DIR"
 
     if [ "$INIT_SYSTEM" = "systemd" ]; then
@@ -377,7 +340,6 @@ EOF
             die "hysteria-server failed to start."
         }
     else
-        setcap 'cap_net_bind_service,cap_net_admin,cap_net_raw=+ep' "$BIN_FILENAME"
         cat > "$OPENRC_SERVICE" <<EOF
 #!/sbin/openrc-run
 
@@ -385,6 +347,7 @@ name="Hysteria Server Service"
 command="${BIN_FILENAME}"
 command_args="server --config ${CONFIG_DIR}/config.yaml"
 command_user="hysteria:hysteria"
+capabilities="^cap_net_bind_service,^cap_net_admin,^cap_net_raw"
 directory="/var/lib/hysteria"
 supervisor="supervise-daemon"
 respawn_delay=3
@@ -413,12 +376,13 @@ EOF
         }
     fi
 
-    ok "hysteria-server is running (port ${PORT}/udp)"
+    log "hysteria-server is running (port ${PORT}/udp)"
 }
 
 print_summary() {
-    local host_name uri_params
+    local host_name uri_params auth
     host_name=$(uname -n)
+    auth=$(printf '%s' "$PASSWORD" | jq -Rrs @uri)
 
     if [ "$CERT_MODE" = "acme" ]; then
         uri_params="sni=${ACME_DOMAIN}"
@@ -430,19 +394,15 @@ print_summary() {
 
     cat <<EOF
 
-${C_GREEN}=======================================================
-✅ Hysteria 2 Installed Successfully!
-=======================================================${C_RESET}
+Mihomo
 
-${C_CYAN}Option 1: YAML Config${C_RESET}
-${C_DIM}-------------------------------------------------------${C_RESET}
 proxies:
   - name: "${host_name}"
     type: hysteria2
     server: ${SERVER_ADDR}
     port: ${PORT}
     udp: true
-    password: "${PASSWORD}"
+    password: ${PASSWORD_YAML}
 EOF
     if [ "$CERT_MODE" = "acme" ]; then printf '    sni: %s\n' "$ACME_DOMAIN"; fi
     if [ -n "$DOWN_MBPS" ]; then printf '    up: %s Mbps\n' "$DOWN_MBPS"; fi
@@ -452,22 +412,18 @@ EOF
     cat <<EOF
     alpn:
       - h3
-${C_DIM}-------------------------------------------------------${C_RESET}
 
-${C_CYAN}Option 2: URI Scheme${C_RESET}
-${C_DIM}-------------------------------------------------------${C_RESET}
-hy2://${PASSWORD}@${SERVER_ADDR}:${PORT}?${uri_params}#${host_name}
-${C_DIM}-------------------------------------------------------${C_RESET}
+URI
 
-${C_YELLOW}📌 Notes${C_RESET}
-1. Ensure UDP port ${PORT} is open in your firewall / security group.
-2. Bandwidth is unlimited (BBR) by default. Pass -U / -D to enable Brutal limits.
+hy2://${auth}@${SERVER_ADDR}:${PORT}?${uri_params}#${host_name}
+
+Allow UDP port ${PORT} on the server.
 EOF
     if [ "$CERT_MODE" = "acme" ]; then
         if [ "$INIT_SYSTEM" = "systemd" ]; then
-            printf '3. ACME cert issuance takes ~30s on first run. Check logs: journalctl -u hysteria-server -n 30 --no-pager -l\n'
+            printf 'ACME logs: journalctl -u hysteria-server -n 30 --no-pager -l\n'
         else
-            printf '3. ACME cert issuance takes ~30s on first run. Check logs: tail -n 30 /var/log/hysteria-server.log\n'
+            printf 'ACME logs: tail -n 30 /var/log/hysteria-server.log\n'
         fi
     fi
 }

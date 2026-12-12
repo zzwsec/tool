@@ -1,4 +1,4 @@
-﻿# SmartDNS
+# SmartDNS
 
 Debian / Ubuntu，以下命令以 root 执行。
 
@@ -8,10 +8,11 @@ Debian / Ubuntu，以下命令以 root 执行。
 
 ```shell
 apt update
-apt install -y smartdns dnsutils ca-certificates
+apt install -y curl smartdns dnsutils ca-certificates
 
 cp -a /etc/smartdns/smartdns.conf /tmp/smartdns.conf.bak
-curl -fsSL https://raw.githubusercontent.com/zzwsec/tool/refs/heads/main/smartdns/smartdns.conf -o /etc/smartdns/smartdns.conf
+curl -fsSL -Y 1024 https://raw.githubusercontent.com/zzwsec/tool/main/smartdns/smartdns.conf \
+    -o /etc/smartdns/smartdns.conf
 
 systemctl enable smartdns
 systemctl restart smartdns

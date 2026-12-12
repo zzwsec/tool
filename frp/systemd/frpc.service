@@ -1,6 +1,6 @@
 [Unit]
 Description=frp Client
-Documentation=https://gofrp.org/docs/
+Documentation=https://gofrp.org/zh-cn/docs/
 Wants=network-online.target
 After=network-online.target
 

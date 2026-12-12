@@ -1,147 +1,86 @@
 # frp
 
-通过公网 VPS 访问内网主机上的单个服务。VPS 运行 `frps`，内网主机运行 `frpc`；本例将内网 SSH 映射到 VPS 的 `47001/TCP`。
+[官方文档](https://gofrp.org/zh-cn/docs/) · [服务端](frps.toml) · [客户端](frpc.toml)
 
 ```text
-访问端 → VPS:47001 (frps) → 内网主机 (frpc) → 127.0.0.1:22
-                            ↑
-                 frpc 主动连接 VPS:47000
+VPS:47001 (frps) → frpc → 127.0.0.1:22
+VPS:47000        ← frpc
 ```
 
-以下命令以 root 执行，适用于 Debian / Alpine 的 `x86_64`、`aarch64`。两端使用同一版本，按顺序安装，只启动各自角色。
+## 📦 安装
 
-| 文件 | 安装路径 |
-| --- | --- |
-| [frps.toml](frps.toml) | `/etc/frp/frps.toml`（VPS） |
-| [frpc.toml](frpc.toml) | `/etc/frp/frpc.toml`（内网主机） |
-| [frps.service](systemd/frps.service) / [frpc.service](systemd/frpc.service) | `/etc/systemd/system/` 下的同名文件 |
-| [OpenRC frps](openrc/frps) / [OpenRC frpc](openrc/frpc) | `/etc/init.d/` 下的同名文件 |
-
-## 配置说明
-
-- **`serverAddr`**：在 `frpc.toml` 中改为 VPS 公网 IP 或域名。
-- **`auth.token`**：在 VPS 执行 `openssl rand -hex 32` 生成一次随机值，填入两端，替换 `REPLACE_WITH_SAME_RANDOM_TOKEN`。这个 token 用于 frpc 登录 frps，访问 `47001` 端口仍由 SSH 自身认证。
-- **`localIP` / `localPort`**：内网服务的地址和端口，默认是 frpc 所在机器的 SSH。访问另一台内网机器时，将 `localIP` 改为那台机器的内网 IP。
-
-配置强制 frpc 与 frps 之间使用 TLS，但默认不验证 frps 的证书；需要校验服务端身份时，参考 [官方 TLS 配置](https://gofrp.org/zh-cn/docs/features/common/network/network-tls/)。SSH 仍应使用密钥登录并核对目标主机指纹。
-
-## 安装二进制（两端执行）
-
-Debian 安装依赖：
+两端以 root 执行，VPS 设 `role=frps`，内网主机设 `role=frpc`。下文在同一终端执行。
 
 ```sh
-apt update
-apt install -y ca-certificates curl jq tar gzip coreutils openssl vim
-```
-
-Alpine 安装依赖：
-
-```sh
-apk add --no-cache ca-certificates curl jq tar gzip coreutils openssl vim openrc busybox-openrc
+# Debian
+apt update && apt install -y curl jq tar gzip ca-certificates openssl
 ```
 
 ```sh
+# Alpine
+apk add --no-cache curl jq ca-certificates openssl busybox-openrc
+```
+
+```bash
+role=frps
+base=https://raw.githubusercontent.com/zzwsec/tool/main/frp
+
 (
-    set -eu
-
-    FRP_VERSION=$(curl -fsSL https://api.github.com/repos/fatedier/frp/releases/latest | jq -er '.tag_name')
-
+    set -euo pipefail
     case "$(uname -m)" in
-        x86_64) FRP_ARCH=amd64 ;;
-        aarch64) FRP_ARCH=arm64 ;;
-        *) echo "不支持的 CPU 架构，请选择官方发行包" >&2; exit 1 ;;
+        x86_64) arch=amd64 ;;
+        aarch64) arch=arm64 ;;
+        *) exit 1 ;;
     esac
+    api=https://api.github.com/repos/fatedier/frp/releases/latest
+    tag=$(curl -fsSL -m 15 "$api" | jq -er .tag_name)
+    pkg="frp_${tag#v}_linux_$arch"
+    url="https://github.com/fatedier/frp/releases/download/$tag"
 
-    FRP_PACKAGE="frp_${FRP_VERSION#v}_linux_${FRP_ARCH}"
-
-    curl -fsSL "https://github.com/fatedier/frp/releases/download/${FRP_VERSION}/${FRP_PACKAGE}.tar.gz" \
-        | tar -xz -C /usr/local/bin --strip-components=1 --no-same-owner \
-            "$FRP_PACKAGE/frps" \
-            "$FRP_PACKAGE/frpc"
-
-    /usr/local/bin/frps --version
-    /usr/local/bin/frpc --version
+    curl -fsSL --connect-timeout 10 -Y 1024 "$url/$pkg.tar.gz" |
+        tar -xz -C /usr/local/bin --no-same-owner --strip-components=1 \
+            "$pkg/$role"
+    "$role" --version
 )
 ```
 
-## 下载并编辑配置（两端执行）
+## ⚙️ 配置
 
-下面是首次安装步骤，会写入对应配置文件。VPS 设置 `FRP_ROLE=frps`，内网主机改为 `FRP_ROLE=frpc`。先替换上述地址、token 和目标服务，再保存退出编辑器。
-
-```sh
-FRP_ROLE=frps  # 内网主机改为 frpc
-(
-    set -eu
-    case "$FRP_ROLE" in frps|frpc) ;; *) exit 1 ;; esac
-    mkdir -p /etc/frp
-    curl -fsSL "https://raw.githubusercontent.com/zzwsec/tool/refs/heads/main/frp/${FRP_ROLE}.toml" -o "/etc/frp/${FRP_ROLE}.toml"
-    "/usr/local/bin/$FRP_ROLE" verify -c "/etc/frp/${FRP_ROLE}.toml"
-)
-```
-
-看到 `syntax is ok` 后再安装并启动服务。`verify` 只检查配置，不检查 token 是否已替换、两端是否一致，也不验证网络连通性。
-
-## Debian（systemd）
-
-在对应机器上设置角色；先启动 VPS 的 `frps`，再启动内网的 `frpc`。
+首次安装下载对应模板。
 
 ```sh
-FRP_ROLE=frps  # 内网主机改为 frpc
-(
-    set -eu
-    case "$FRP_ROLE" in frps|frpc) ;; *) exit 1 ;; esac
-    "/usr/local/bin/$FRP_ROLE" verify -c "/etc/frp/${FRP_ROLE}.toml"
-    curl -fsSL "https://raw.githubusercontent.com/zzwsec/tool/refs/heads/main/frp/systemd/${FRP_ROLE}.service" -o "/etc/systemd/system/${FRP_ROLE}.service"
-
-    systemctl daemon-reload
-    systemctl enable --now "$FRP_ROLE"
-    systemctl status "$FRP_ROLE" --no-pager -l
-)
+mkdir -p /etc/frp
+conf="/etc/frp/$role.toml"
+curl -fsSL -Y 1024 "$base/$role.toml" -o "$conf"
+chmod 600 "$conf"
 ```
 
-管理命令中的 `frps` 可替换为 `frpc`：
+- `auth.token` 用 `openssl rand -hex 32` 生成一次，两端相同。
+- `frpc.toml` 的 `serverAddr` 填 VPS 地址，`localIP` 和 `localPort` 指向内网服务。
+- 模板强制 TLS，默认不校验服务端证书，见 [TLS 配置](https://gofrp.org/zh-cn/docs/features/common/network/network-tls/)。
+
+## 🚀 启动
+
+改好配置后执行 `"$role" verify -c "$conf"`，先启动 frps，再启动 frpc。
+
+### systemd
 
 ```sh
-systemctl start frps
-systemctl stop frps
-systemctl restart frps
-systemctl status frps --no-pager -l
-systemctl enable frps
-systemctl disable frps
-journalctl -u frps -n 100 -f
+curl -fsSL -Y 1024 "$base/systemd/$role.service" \
+    -o "/etc/systemd/system/$role.service"
+systemctl daemon-reload
+systemctl enable --now "$role"
+journalctl -u "$role" -f
 ```
 
-## Alpine（OpenRC）
-
-在对应机器上设置角色；先启动 VPS 的 `frps`，再启动内网的 `frpc`。
+### OpenRC
 
 ```sh
-FRP_ROLE=frps  # 内网主机改为 frpc
-(
-    set -eu
-    case "$FRP_ROLE" in frps|frpc) ;; *) exit 1 ;; esac
-    "/usr/local/bin/$FRP_ROLE" verify -c "/etc/frp/${FRP_ROLE}.toml"
-    curl -fsSL "https://raw.githubusercontent.com/zzwsec/tool/refs/heads/main/frp/openrc/${FRP_ROLE}" -o "/etc/init.d/${FRP_ROLE}"
-    chmod +x "/etc/init.d/${FRP_ROLE}"
-
-    rc-update add syslog boot
-    rc-service syslog start
-    rc-update add "$FRP_ROLE" default
-    rc-service "$FRP_ROLE" start
-    rc-service "$FRP_ROLE" status
-)
+curl -fsSL -Y 1024 "$base/openrc/$role" -o "/etc/init.d/$role"
+chmod 755 "/etc/init.d/$role"
+rc-update add syslog boot
+rc-service syslog start
+rc-update add "$role" default
+rc-service "$role" start
+tail -f /var/log/messages | grep "$role"
 ```
-
-管理命令中的 `frps` 可替换为 `frpc`：
-
-```sh
-rc-service frps start
-rc-service frps stop
-rc-service frps restart
-rc-service frps status
-rc-update add frps default
-rc-update del frps default
-tail -n 100 -f /var/log/messages | grep 'frps'
-```
-
-修改配置后，先运行对应的 `frps verify` 或 `frpc verify`，通过后重启对应服务。

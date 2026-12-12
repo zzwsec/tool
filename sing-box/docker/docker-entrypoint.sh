@@ -3,54 +3,27 @@ set -eu
 umask 077
 
 data=/sing-box/data
-config=/sing-box/config.json
 credentials=$data/credentials.json
-runtime_config=/tmp/config.json
 
-die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+die() { printf '%s\n' "$1" >&2; exit "${2:-1}"; }
 field() { printf '%s\n' "$1" | awk -F ': ' -v k="$2" '$1 == k {print $2; exit}'; }
 
 check_config() {
-    check_output=$(sing-box check -D "$data" -c "$1" 2>&1) || {
-        check_status=$?
-        printf '%s\n' "$check_output" >&2
-        exit "$check_status"
-    }
-}
-
-run_custom_config() {
-    [ -f "$config" ] && [ -s "$config" ] && [ -r "$config" ] \
-        || die "$config exists but must be a readable, non-empty regular file."
-    printf 'Using existing %s.\n' "$config"
-    check_config "$config"
-    exec sing-box run -D "$data" -c "$config"
-}
-
-configure_environment() {
-    SNI=${SNI:-music.apple.com}
-    IP_PREFER=${IP_PREFER:-ipv4}
-    case "$IP_PREFER" in
-        ipv4) DNS_STRATEGY=prefer_ipv4 ;;
-        ipv6) DNS_STRATEGY=prefer_ipv6 ;;
-        *) die "Invalid IP_PREFER: $IP_PREFER (expected ipv4 or ipv6)" ;;
-    esac
+    output=$(sing-box check -D "$data" -c "$1" 2>&1) || die "$output" "$?"
 }
 
 prepare_credentials() {
     if [ -e "$credentials" ]; then
         creds=$(jq -er '
-            if type == "object"
-                and (.uuid | type == "string" and length > 0)
-                and (.privateKey | type == "string" and length > 0)
-                and (.publicKey | type == "string" and length > 0)
-                and (.shortId | type == "string" and test("^([0-9a-fA-F]{2}){1,8}$"))
-            then [.uuid, .privateKey, .publicKey, .shortId] | @tsv
-            else error("invalid") end
-        ' "$credentials" 2>/dev/null) || die "Invalid credentials file: $credentials"
-        IFS=$(printf '\t') read -r UUID PRIVATE_KEY PUBLIC_KEY SHORT_ID <<EOF
+            select(.shortId | test("^([0-9a-fA-F]{2}){1,8}$"))
+            | [.uuid, .privateKey, .publicKey, .shortId]
+            | select(all(type == "string" and length > 0))
+            | @tsv
+        ' "$credentials" 2>/dev/null) || die "Invalid credentials: $credentials"
+        read -r UUID PRIVATE_KEY PUBLIC_KEY SHORT_ID <<EOF
 $creds
 EOF
-        return 0
+        return
     fi
 
     UUID=$(sing-box generate uuid)
@@ -62,12 +35,13 @@ EOF
 }
 
 render_server_config() {
+    # https://sing-box.sagernet.org/zh/configuration/
     jq -n \
         --arg sni "$SNI" \
         --arg uuid "$UUID" \
         --arg key "$PRIVATE_KEY" \
         --arg sid "$SHORT_ID" \
-        --arg strategy "$DNS_STRATEGY" '
+        --arg strategy "prefer_$IP_PREFER" '
 {
   log: {level: "warn", timestamp: true},
   dns: {
@@ -170,19 +144,23 @@ EOF
 }
 
 main() {
-    [ "$#" -gt 0 ] && exec "$@"
-    [ -e "$config" ] && run_custom_config
+    [ "$#" -eq 0 ] || exec "$@"
 
-    configure_environment
-    mkdir -p "$data"
-    prepare_credentials
+    config=/sing-box/config.json
+    if [ -e "$config" ]; then
+        [ -f "$config" ] || die "Not a file: $config"
+        check_config "$config"
+    else
+        config=/tmp/config.json
+        mkdir -p "$data"
+        prepare_credentials
+        render_server_config >"$config"
+        check_config "$config"
+        [ -e "$credentials" ] || save_credentials
+        write_client_configs
+    fi
 
-    render_server_config >"$runtime_config"
-    check_config "$runtime_config"
-    [ -e "$credentials" ] || save_credentials
-
-    write_client_configs
-    exec sing-box run -D "$data" -c "$runtime_config"
+    exec sing-box run -D "$data" -c "$config"
 }
 
 main "$@"

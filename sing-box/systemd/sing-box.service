@@ -1,6 +1,6 @@
 [Unit]
 Description=sing-box service
-Documentation=https://sing-box.sagernet.org/
+Documentation=https://sing-box.sagernet.org/zh/
 After=network-online.target
 Wants=network-online.target
 
